@@ -23,11 +23,37 @@ import { CSS } from '@dnd-kit/utilities';
 import './App.css';
 
 // Types
+export type ItemType = 'section' | 'subsection' | 'question';
+
 export interface TreeItem {
   id: string;
   content: string;
+  type: ItemType;
   children?: TreeItem[];
-  isExpandable?: boolean;
+}
+
+// Validate if a drop is allowed based on item types
+function isValidDrop(
+  activeItem: TreeItem,
+  overParent: TreeItem | null,
+): boolean {
+  // Sections can only be at root (depth 0)
+  if (activeItem.type === 'section') {
+    return overParent === null;
+  }
+
+  // Subsections can only be inside sections (depth 1)
+  if (activeItem.type === 'subsection') {
+    return overParent !== null && overParent.type === 'section';
+  }
+
+  // Questions can be inside sections (depth 1) or subsections (depth 2)
+  if (activeItem.type === 'question') {
+    if (overParent === null) return false; // Questions can't be at root
+    return overParent.type === 'section' || overParent.type === 'subsection';
+  }
+
+  return false;
 }
 
 // Helper functions
@@ -72,9 +98,18 @@ interface SortableItemProps {
   onToggle: (id: string) => void;
   expanded: Set<string>;
   depth: number;
+  dropTargetId: string | null;
+  isDragging: boolean;
 }
 
-function SortableItem({ item, onToggle, expanded, depth }: SortableItemProps) {
+function SortableItem({
+  item,
+  onToggle,
+  expanded,
+  depth,
+  dropTargetId,
+  isDragging: isAnyDragging,
+}: SortableItemProps) {
   const {
     attributes,
     listeners,
@@ -84,24 +119,61 @@ function SortableItem({ item, onToggle, expanded, depth }: SortableItemProps) {
     isDragging,
   } = useSortable({ id: item.id });
 
+  const isDropTarget = dropTargetId === item.id;
+  const shouldDim = isAnyDragging && !isDropTarget && !isDragging;
+
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.5 : 1,
+    opacity: isDragging ? 0.5 : shouldDim ? 0.4 : 1,
   };
 
   const hasChildren = item.children && item.children.length > 0;
   const isExpanded = expanded.has(item.id);
+  const canExpand = item.type === 'section' || item.type === 'subsection';
+
+  // Get icon based on type
+  const getIcon = () => {
+    if (item.type === 'section') {
+      return isExpanded ? '▼' : '▶';
+    }
+    if (item.type === 'subsection') {
+      return isExpanded ? '▼' : '▶';
+    }
+    // Questions show a comment icon
+    return '💬';
+  };
+
+  // Get secondary icon for display (shown alongside the expand button)
+  const getDisplayIcon = () => {
+    if (item.type === 'subsection') {
+      return '📄 ';
+    }
+    return '';
+  };
+
+  // Get question count for subsections
+  const getQuestionCount = () => {
+    if (item.type === 'subsection' && item.children) {
+      const count = item.children.filter(
+        (child) => child.type === 'question',
+      ).length;
+      return count > 0 ? `${count}q` : '';
+    }
+    return '';
+  };
 
   return (
     <div ref={setNodeRef} style={style}>
       <div
-        className='tree-item'
+        className={`tree-item tree-item-${item.type} ${
+          isDropTarget ? 'drop-target' : ''
+        }`}
         style={{ paddingLeft: `${depth * 20}px` }}
         {...attributes}
         {...listeners}
       >
-        {hasChildren && (
+        {canExpand && (
           <button
             className='expand-button'
             onClick={(e) => {
@@ -109,11 +181,17 @@ function SortableItem({ item, onToggle, expanded, depth }: SortableItemProps) {
               onToggle(item.id);
             }}
           >
-            {isExpanded ? '▼' : '▶'}
+            {getIcon()}
           </button>
         )}
-        {!hasChildren && <span className='expand-placeholder' />}
+        {!canExpand && <span className='item-icon'>{getIcon()}</span>}
+        {getDisplayIcon() && (
+          <span className='display-icon'>{getDisplayIcon()}</span>
+        )}
         <span className='item-content'>{item.content}</span>
+        {getQuestionCount() && (
+          <span className='question-count'>{getQuestionCount()}</span>
+        )}
       </div>
       {hasChildren && isExpanded && (
         <div className='tree-children'>
@@ -122,6 +200,8 @@ function SortableItem({ item, onToggle, expanded, depth }: SortableItemProps) {
             onToggle={onToggle}
             expanded={expanded}
             depth={depth + 1}
+            dropTargetId={dropTargetId}
+            isDragging={isAnyDragging}
           />
         </div>
       )}
@@ -135,9 +215,18 @@ interface SortableTreeProps {
   onToggle: (id: string) => void;
   expanded: Set<string>;
   depth: number;
+  dropTargetId: string | null;
+  isDragging: boolean;
 }
 
-function SortableTree({ items, onToggle, expanded, depth }: SortableTreeProps) {
+function SortableTree({
+  items,
+  onToggle,
+  expanded,
+  depth,
+  dropTargetId,
+  isDragging,
+}: SortableTreeProps) {
   return (
     <SortableContext
       items={items.map((i) => i.id)}
@@ -150,6 +239,8 @@ function SortableTree({ items, onToggle, expanded, depth }: SortableTreeProps) {
           onToggle={onToggle}
           expanded={expanded}
           depth={depth}
+          dropTargetId={dropTargetId}
+          isDragging={isDragging}
         />
       ))}
     </SortableContext>
@@ -158,58 +249,44 @@ function SortableTree({ items, onToggle, expanded, depth }: SortableTreeProps) {
 
 // Main App Component
 function App() {
+  // Initial data structure matching the design:
+  // - Sections (root level, expandable)
+  // - Subsections (inside sections, expandable)
+  // - Questions (inside sections or subsections, not expandable)
   const [items, setItems] = useState<TreeItem[]>([
     {
       id: '1',
-      content: 'Project Root',
-      isExpandable: true,
+      content: '1. General Section',
+      type: 'section',
       children: [
-        { id: '1-1', content: 'File 1.1' },
         {
-          id: '1-2',
-          content: 'Folder A',
-          isExpandable: true,
+          id: '1-1',
+          content: 'Personal Subsection',
+          type: 'subsection',
           children: [
-            { id: '1-2-1', content: 'File A.1' },
-            { id: '1-2-2', content: 'File A.2' },
-            {
-              id: '1-2-3',
-              content: 'Subfolder B',
-              isExpandable: true,
-              children: [
-                { id: '1-2-3-1', content: 'File B.1' },
-                { id: '1-2-3-2', content: 'File B.2' },
-              ],
-            },
+            { id: '1-1-1', content: 'Question 1', type: 'question' },
+            { id: '1-1-2', content: 'Question 2', type: 'question' },
           ],
         },
-        { id: '1-3', content: 'File 1.3' },
+        {
+          id: '1-2',
+          content: 'New Subsection',
+          type: 'subsection',
+          children: [{ id: '1-2-1', content: 'Question 1', type: 'question' }],
+        },
       ],
     },
     {
       id: '2',
-      content: 'Documents',
-      isExpandable: true,
-      children: [
-        { id: '2-1', content: 'Document 1' },
-        { id: '2-2', content: 'Document 2' },
-      ],
-    },
-    {
-      id: '3',
-      content: 'Settings',
-      isExpandable: true,
-      children: [
-        { id: '3-1', content: 'General' },
-        { id: '3-2', content: 'Advanced' },
-      ],
+      content: '2. Untitled Section',
+      type: 'section',
+      children: [],
     },
   ]);
 
-  const [expanded, setExpanded] = useState<Set<string>>(
-    new Set(['1', '1-2', '2', '3']),
-  );
+  const [expanded, setExpanded] = useState<Set<string>>(new Set(['1', '1-1']));
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -237,12 +314,66 @@ function App() {
 
   const handleDragOver = (event: DragOverEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
+
+    if (!over || active.id === over.id) {
+      setDropTargetId(null);
+      return;
+    }
+
+    // Find the active item and determine where it would drop
+    const activeItem = findItemDeep(items, active.id as string);
+    const overItem = findItemDeep(items, over.id as string);
+
+    if (!activeItem || !overItem) {
+      setDropTargetId(null);
+      return;
+    }
+
+    // Auto-expand sections/subsections when hovering over them during drag
+    if (
+      (overItem.type === 'section' || overItem.type === 'subsection') &&
+      !expanded.has(overItem.id) &&
+      overItem.children &&
+      overItem.children.length > 0
+    ) {
+      setExpanded((prev) => new Set([...prev, overItem.id]));
+    }
+
+    // If dragging a question, highlight the section/subsection it will be added to
+    if (activeItem.type === 'question') {
+      const overParent = findParentItem(items, over.id as string);
+
+      // If over item is a section or subsection, that's the target
+      if (overItem.type === 'section' || overItem.type === 'subsection') {
+        setDropTargetId(overItem.id);
+      }
+      // If over item is another question, the parent is the target
+      else if (overParent) {
+        setDropTargetId(overParent.id);
+      } else {
+        setDropTargetId(null);
+      }
+    }
+    // Similar logic for subsections dropping into sections
+    else if (activeItem.type === 'subsection') {
+      const overParent = findParentItem(items, over.id as string);
+
+      if (overItem.type === 'section') {
+        setDropTargetId(overItem.id);
+      } else if (overParent && overParent.type === 'section') {
+        setDropTargetId(overParent.id);
+      } else {
+        setDropTargetId(null);
+      }
+    } else {
+      setDropTargetId(null);
+    }
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveId(null);
+    setDropTargetId(null);
 
     if (!over || active.id === over.id) return;
 
@@ -252,17 +383,65 @@ function App() {
 
       if (!activeItem || !overItem) return items;
 
+      // Find the parent of both items
+      const activeParent = findParentItem(items, active.id as string);
+      const overParent = findParentItem(items, over.id as string);
+
+      // Determine the actual drop target
+      // If we're hovering over a section/subsection directly, we want to drop INTO it
+      let actualDropTarget: TreeItem | null = null;
+
+      if (overItem.type === 'section' || overItem.type === 'subsection') {
+        // Dropping INTO the section/subsection
+        actualDropTarget = overItem;
+      } else {
+        // Dropping near a sibling item (use its parent)
+        actualDropTarget = overParent;
+      }
+
+      // Validate if this drop is allowed based on item types
+      if (!isValidDrop(activeItem, actualDropTarget)) {
+        console.warn('Invalid drop: Type mismatch');
+        return items; // Cancel the drop
+      }
+
       // Remove the active item from its current location
       const itemsWithoutActive = removeItemDeep(items, active.id as string);
 
-      // Find the parent of both items
-      const activeParent = findParentItem(items, active.id as string);
-      const overParent = findParentItem(itemsWithoutActive, over.id as string);
+      // Special case: Dropping INTO a section/subsection
+      if (
+        actualDropTarget &&
+        (actualDropTarget.type === 'section' ||
+          actualDropTarget.type === 'subsection')
+      ) {
+        // We're dropping INTO the container
+        const updateContainer = (items: TreeItem[]): TreeItem[] => {
+          return items.map((item) => {
+            if (item.id === actualDropTarget.id) {
+              // Add the active item to this container's children
+              const existingChildren = item.children || [];
+              return { ...item, children: [...existingChildren, activeItem] };
+            }
+            if (item.children) {
+              return { ...item, children: updateContainer(item.children) };
+            }
+            return item;
+          });
+        };
+        return updateContainer(itemsWithoutActive);
+      }
+
+      // Regular case: Dropping NEAR an item (use sibling logic)
+      // Recalculate overParent after removal
+      const overParentAfterRemoval = findParentItem(
+        itemsWithoutActive,
+        over.id as string,
+      );
 
       // Get the array where the over item is located
       let targetArray: TreeItem[];
-      if (overParent) {
-        targetArray = overParent.children || [];
+      if (overParentAfterRemoval) {
+        targetArray = overParentAfterRemoval.children || [];
       } else {
         targetArray = itemsWithoutActive;
       }
@@ -272,16 +451,21 @@ function App() {
 
       // Check if we're moving within the same parent
       const sameParent =
-        activeParent?.id === overParent?.id || (!activeParent && !overParent);
+        activeParent?.id === overParentAfterRemoval?.id ||
+        (!activeParent && !overParentAfterRemoval);
 
       let newTargetArray: TreeItem[];
 
-      if (sameParent && activeParent === null && overParent === null) {
+      if (
+        sameParent &&
+        activeParent === null &&
+        overParentAfterRemoval === null
+      ) {
         // Both are at root level - use arrayMove
         const activeIndex = items.findIndex((item) => item.id === active.id);
         const overIndexInItems = items.findIndex((item) => item.id === over.id);
         newTargetArray = arrayMove(items, activeIndex, overIndexInItems);
-      } else if (sameParent && activeParent && overParent) {
+      } else if (sameParent && activeParent && overParentAfterRemoval) {
         // Both are in the same parent - use arrayMove
         const originalArray = activeParent.children || [];
         const activeIndex = originalArray.findIndex(
@@ -302,14 +486,18 @@ function App() {
       }
 
       // Rebuild the tree
-      if (sameParent && activeParent === null && overParent === null) {
+      if (
+        sameParent &&
+        activeParent === null &&
+        overParentAfterRemoval === null
+      ) {
         // Return the new root array directly
         return newTargetArray;
-      } else if (overParent) {
+      } else if (overParentAfterRemoval) {
         // Update the parent with the new children array
         const updateParent = (items: TreeItem[]): TreeItem[] => {
           return items.map((item) => {
-            if (item.id === overParent.id) {
+            if (item.id === overParentAfterRemoval.id) {
               return { ...item, children: newTargetArray };
             }
             if (item.children) {
@@ -343,6 +531,8 @@ function App() {
             onToggle={handleToggle}
             expanded={expanded}
             depth={0}
+            dropTargetId={dropTargetId}
+            isDragging={activeId !== null}
           />
           <DragOverlay>
             {activeItem ? (
