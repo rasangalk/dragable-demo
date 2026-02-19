@@ -17,6 +17,7 @@ import {
   SortableContext,
   verticalListSortingStrategy,
   useSortable,
+  arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import './App.css';
@@ -254,10 +255,11 @@ function App() {
       // Remove the active item from its current location
       const itemsWithoutActive = removeItemDeep(items, active.id as string);
 
-      // Find the parent of the over item
+      // Find the parent of both items
+      const activeParent = findParentItem(items, active.id as string);
       const overParent = findParentItem(itemsWithoutActive, over.id as string);
 
-      // Get the array where we need to insert
+      // Get the array where the over item is located
       let targetArray: TreeItem[];
       if (overParent) {
         targetArray = overParent.children || [];
@@ -265,15 +267,46 @@ function App() {
         targetArray = itemsWithoutActive;
       }
 
-      // Find the index of the over item
+      // Find the index of the over item in the target array
       const overIndex = targetArray.findIndex((item) => item.id === over.id);
 
-      // Insert the active item
-      const newTargetArray = [...targetArray];
-      newTargetArray.splice(overIndex + 1, 0, activeItem);
+      // Check if we're moving within the same parent
+      const sameParent =
+        activeParent?.id === overParent?.id || (!activeParent && !overParent);
+
+      let newTargetArray: TreeItem[];
+
+      if (sameParent && activeParent === null && overParent === null) {
+        // Both are at root level - use arrayMove
+        const activeIndex = items.findIndex((item) => item.id === active.id);
+        const overIndexInItems = items.findIndex((item) => item.id === over.id);
+        newTargetArray = arrayMove(items, activeIndex, overIndexInItems);
+      } else if (sameParent && activeParent && overParent) {
+        // Both are in the same parent - use arrayMove
+        const originalArray = activeParent.children || [];
+        const activeIndex = originalArray.findIndex(
+          (item) => item.id === active.id,
+        );
+        const overIndexInOriginal = originalArray.findIndex(
+          (item) => item.id === over.id,
+        );
+        newTargetArray = arrayMove(
+          originalArray,
+          activeIndex,
+          overIndexInOriginal,
+        );
+      } else {
+        // Moving to a different parent - insert at the over position
+        newTargetArray = [...targetArray];
+        newTargetArray.splice(overIndex, 0, activeItem);
+      }
 
       // Rebuild the tree
-      if (overParent) {
+      if (sameParent && activeParent === null && overParent === null) {
+        // Return the new root array directly
+        return newTargetArray;
+      } else if (overParent) {
+        // Update the parent with the new children array
         const updateParent = (items: TreeItem[]): TreeItem[] => {
           return items.map((item) => {
             if (item.id === overParent.id) {
