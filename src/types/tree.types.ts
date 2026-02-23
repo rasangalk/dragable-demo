@@ -11,15 +11,72 @@
 export type ItemType = 'section' | 'subsection' | 'question';
 
 /**
- * Represents a single item in the tree structure
+ * Question types supported in the system
+ */
+export type QuestionType =
+  | 'LONG_ANSWER'
+  | 'LINEAR_SCALE'
+  | 'SHORT_ANSWER'
+  | 'MULTIPLE_CHOICE';
+
+/**
+ * Represents a question item
+ */
+export interface Question {
+  id: number;
+  displayId: string;
+  question: string;
+  type: QuestionType;
+  optional: boolean;
+  comments?: boolean;
+  max?: number;
+  min?: number;
+  isSelected: boolean;
+}
+
+/**
+ * Represents a subsection
+ */
+export interface SubSection {
+  id: number;
+  displayId: string;
+  name: string;
+  description: string;
+  questions: Question[];
+  isSelected: boolean;
+}
+
+/**
+ * Represents a section
+ */
+export interface Section {
+  id: number;
+  displayId: number;
+  name: string;
+  description: string;
+  isSelected: boolean;
+  questions: Question[];
+  subSections: SubSection[];
+}
+
+/**
+ * Represents a single item in the tree structure (for drag-drop)
  */
 export interface TreeItem {
-  /** Unique identifier for the item */
+  /** Unique identifier for the item (string for dnd-kit) */
   id: string;
+  /** Display ID shown to user */
+  displayId: string | number;
   /** Display content/text for the item */
   content: string;
   /** Type of the item in the hierarchy */
   type: ItemType;
+  /** Description for sections and subsections */
+  description?: string;
+  /** Selection state */
+  isSelected: boolean;
+  /** Question-specific data */
+  questionData?: Question;
   /** Optional child items (for sections and subsections) */
   children?: TreeItem[];
 }

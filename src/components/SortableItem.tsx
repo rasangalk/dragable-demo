@@ -54,6 +54,36 @@ function getQuestionCountText(item: TreeItem): string {
   return '';
 }
 
+/**
+ * Formats the item content with displayId
+ */
+function getFormattedContent(item: TreeItem): string {
+  if (item.type === 'section') {
+    return `${item.displayId}. ${item.content}`;
+  }
+  if (item.type === 'subsection') {
+    return item.content;
+  }
+  // For questions, show displayId prefix
+  return item.content;
+}
+
+/**
+ * Gets badge text for question type
+ */
+function getQuestionTypeBadge(item: TreeItem): string {
+  if (item.type === 'question' && item.questionData) {
+    const typeLabels: Record<string, string> = {
+      LONG_ANSWER: 'Long',
+      SHORT_ANSWER: 'Short',
+      LINEAR_SCALE: 'Scale',
+      MULTIPLE_CHOICE: 'Choice',
+    };
+    return typeLabels[item.questionData.type] || '';
+  }
+  return '';
+}
+
 export function SortableItem({
   item,
   onToggle,
@@ -91,6 +121,8 @@ export function SortableItem({
   const icon = getItemIcon(item, isExpanded);
   const displayIcon = getDisplayIcon(item);
   const questionCount = getQuestionCountText(item);
+  const formattedContent = getFormattedContent(item);
+  const questionTypeBadge = getQuestionTypeBadge(item);
 
   const handleExpandClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -102,7 +134,7 @@ export function SortableItem({
       <div
         className={`tree-item tree-item-${item.type} ${
           isDropTarget ? 'drop-target' : ''
-        }`}
+        } ${item.isSelected ? 'selected' : ''}`}
         style={{ paddingLeft: `${depth * INDENT_PER_LEVEL}px` }}
         {...attributes}
         {...listeners}
@@ -120,8 +152,23 @@ export function SortableItem({
         {/* Display icon (e.g., document icon for subsections) */}
         {displayIcon && <span className='display-icon'>{displayIcon}</span>}
 
+        {/* Display ID badge for questions */}
+        {item.type === 'question' && item.displayId && (
+          <span className='display-id'>{item.displayId}</span>
+        )}
+
         {/* Item content */}
-        <span className='item-content'>{item.content}</span>
+        <span className='item-content'>{formattedContent}</span>
+
+        {/* Question type badge */}
+        {questionTypeBadge && (
+          <span className='question-type-badge'>{questionTypeBadge}</span>
+        )}
+
+        {/* Optional badge */}
+        {item.type === 'question' && item.questionData?.optional && (
+          <span className='optional-badge'>Optional</span>
+        )}
 
         {/* Question count badge for subsections */}
         {questionCount && (

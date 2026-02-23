@@ -131,14 +131,16 @@ function App() {
       <div className='app'>
         <div className='navigator'>
           <h2>Nested Sortable Navigator</h2>
-          <SortableTree
-            items={items}
-            onToggle={handleToggle}
-            expanded={expanded}
-            depth={0}
-            dropTargetId={dropTargetId}
-            isDragging={activeId !== null}
-          />
+          <div>
+            <SortableTree
+              items={items}
+              onToggle={handleToggle}
+              expanded={expanded}
+              depth={0}
+              dropTargetId={dropTargetId}
+              isDragging={activeId !== null}
+            />
+          </div>
         </div>
       </div>
       <DragOverlay>
